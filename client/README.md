@@ -6,7 +6,6 @@ Players without the mod are unaffected: they never send `sgClientReady`, so the 
 
 The mod has a second extension, the **report window** (`serverguardianReport.lua`, see "Report window" below): a player types `/report` in chat, the server sends `sgReportOpen`, and the client shows an in-game window to pick a player, a reason and write a short note, then sends `sgReportSubmit`.
 
-**Status:** unit-tested under a fake BeamNG/BeamMP client environment (Backend `tests/mod-kit/client_mod_test.lua` for the notice, `tests/mod-kit/client_report_test.lua` for the report window, both also run under LuaJIT, the game's Lua). **Never run inside BeamNG or BeamMP.** See "Not verified in the game" and "Report window: not verified in the game" below.
 
 ## What it does, and does not do
 
@@ -73,12 +72,13 @@ The zip has `scripts/serverguardian/modScript.lua`, `lua/ge/extensions/servergua
 
 ## Build the zip
 
+The Release workflow builds it. To build it yourself, from this folder:
+
 ```
-tools/build-client.sh                 # writes dist/ServerGuardianClient.zip at the top of the repository
-tools/build-client.sh /some/where.zip # or somewhere else
+zip -X -D -r ../ServerGuardianClient.zip scripts lua
 ```
 
-It uses `zip` when installed and python3's `zipfile` otherwise. Built zips are in `.gitignore`: do not commit them.
+Built zips are in `.gitignore`: do not commit them.
 
 ## How the popup is built, and why
 
@@ -89,25 +89,6 @@ The notice is shown with `guihooks.trigger('OpenTutorialPopup', ...)` with id `s
 - Any other text that looks like `http://...` gets its colon written as an entity, because the game links any whitespace followed by `http://` by itself.
 - The title and the button are rendered by the game as plain text (Vue text interpolation), so they are not HTML-escaped (that would display `&amp;`); `<` and `>` are removed instead so that no tag can exist in either.
 - The only markup the mod writes: a fixed `<style>` block, `div`, `p`, `br` and the link above. The test suite checks every one of those properties for an injection set, and the output was also run through the game's real `bbcode.parse` (copied from the game folder): it leaves the generated html unchanged.
-
-## Not verified in the game
-
-Nothing here has run inside BeamNG or BeamMP. Specifically:
-
-**Taken from the reference mod (`mozaQualifying`, a mod known to work) and read in the installed game's files:** the `OpenTutorialPopup` payload shape (`popups = {{type, id, title, buttonLabel, text, flavour = "onlyOk", isPopup = true}}`), `M.onLoadingScreenFadeout` and the `worldReadyState == 2` check in `M.onExtensionLoaded`, `guihooks.trigger`, `setExtensionUnloadMode` plus `extensions.load` in `modScript.lua`, and the `http-external://www.beamng.com/proxy.php?link=` link form. Still unverified: that these behave the same on the game version players use; that the `<style>` block applies; that `http-external://` links open the browser when clicked (only the reference mod's use of them is known).
-
-**From BeamMP's client Lua (read in a local checkout of the BeamMP client, `MPGameNetwork.lua`) and the server source, but not run:** `AddEventHandler(event, func, sourceName)` (the handler is called as `func(dataString)` inside a pcall; the third argument is passed so the handler has a fixed source name), `TriggerServerEvent(name, data)` (sent as an `E:` packet that the server turns into `TriggerEvent(name, playerID, data)`), and `MP.TriggerClientEvent` on the server. Unverified: that those globals exist when the extension loads (the mod retries at the loading screen); that a handler registered at that point receives the first `sgNotice`; the BeamMP version players run.
-
-**From the installed game's Lua, read but not run:** `jsonDecode` (`lua/common/utils.lua`; on bad JSON it logs an error that may include part of the input, which is why anything that does not look like a JSON object never reaches it), `log(level, tag, message)`, and the `onIntroPopupCareerClosed` hook that `sgNoticeClosed` depends on (the popup's button calls `extensions.hook("onIntroPopupCareerClosed", id)`, as `finalizeClose` in `TutorialPopupDialog.vue` shows). Not used: `jsonEncode` (the confirmations are built by hand).
-
-**Things only a real session can answer:**
-
-- that the popup appears, looks right (readable paragraphs, the operator block, link colour), and that the button reads as set;
-- that the popup is not covered or closed by another mod's popup: the game closes any open tutorial popup when another `OpenTutorialPopup` arrives, so a second popup mod firing at the same loading screen replaces this one (then `sgNoticeShown` was sent but `sgNoticeClosed` never will be);
-- that a very large notice fits in one BeamMP event packet (the mod accepts up to 100000 bytes of JSON and shows at most 2000 characters of text; BeamMP's packet size limits were not looked up or measured);
-- that `onLoadingScreenFadeout` fires at every server join in a session that stays loaded. The per-join design (below) depends on it. If it fires more than once for one join, the server gets a second ready event once the first popup was closed; if it does not fire for a second join, that join gets neither a ready event nor a popup;
-- that `sgNoticeClosed` arrives when the player presses the button, and on Enter or a controller button;
-- the Lua 5.1 syntax was checked by running the tests under LuaJIT, but not inside the game's own Lua build.
 
 ## Report window
 
@@ -165,22 +146,6 @@ Read in the locally installed game (Steam: `.../steamapps/common/BeamNG.drive/lu
 | colour | `im.PushStyleColor2(im.Col_Text, im.ImVec4(r,g,b,a))`, `im.PopStyleColor(im.Int(1))`, `im.ImVec4`, `im.Int` | `imgui_luaintf.lua`, `imgui_custom_luaintf.lua` | `career/modules/debug/dealershipFilterDebug.lua` |
 
 `TextWrapped` (the brief's choice) was not used: the game's own wrapper formats its argument and then passes it on, and whether the engine side treats `%` in it as a format string was not checked, so `TextUnformatted` (which never formats) is used with `PushTextWrapPos(0)` instead. `jsonEncode` is not used (the payload is built by hand). A test (`client_report_test.lua`, "every imgui call in the extension...") scans the extension for every `im.<name>` and fails if it is not in the list of calls read in the game above.
-
-### Report window: not verified in the game
-
-Nothing here has run inside BeamNG or BeamMP. Everything below is unverified:
-
-- that the window appears, is readable, and that the combo boxes, the note field, the buttons and the title-bar close button work with the mouse and keyboard in a real session;
-- how a player gets the mouse pointer while driving (the game's usual way for its imgui windows), whether typing into the note field is kept away from the car controls and key bindings while the field has focus, and that the window does not hold the mouse or the keyboard after it is closed. Nothing special is done: it is a plain imgui window, like the game's own;
-- that `ffi.string(buffer)` on a buffer from `im.ArrayChar` stops at the first NUL (the game's own windows use it that way; the mod also cuts at the first NUL itself), and that `ArrayChar(size, "")` gives an empty field;
-- that `TextUnformatted` wraps at `PushTextWrapPos(0)` in the game's imgui (it does in upstream Dear ImGui; `TextWrapped` is the fallback);
-- that `SetNextWindowPos` with the pivot argument centres the window, and what `GetMainViewport().Pos` and `.Size` are with multiple monitors or the game's imgui viewports enabled;
-- that the window keeps its place when the player hides the game's UI (`ui_visibility`), and that a window stays usable on top of the game's own pause or menu screens;
-- that `onUpdate` is called for a manually loaded BeamMP client extension every frame, also while a loading screen or menu is up, and that `onClientEndMission` fires when the player leaves a BeamMP server (the hook name is in `ge/main.lua`);
-- that `onLoadingScreenFadeout` fires at every server join in a session that stays loaded (the same assumption as the notice); if it does not, `sgReportReady` is not sent for later joins and the server will not open the window;
-- BeamMP's handling of the events: that `sgReportOpen` and `sgReportResult` reach the handlers registered with the source name `serverguardian` next to the notice extension's `sgNotice` handler, and the size limits of one event packet;
-- the 15-second timeout and the one-per-second limit use the sum of the frame times passed to `onUpdate`, not a wall clock, so they run slower when the game's frame time is clamped or the game is paused;
-- the Lua 5.1 syntax was checked by running the tests under LuaJIT, but not inside the game's own Lua build.
 
 ## Tests
 

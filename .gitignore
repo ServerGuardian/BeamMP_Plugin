@@ -1,4 +1,4 @@
 .DS_Store
-# What the release scripts build. Never commit these: a release carries them.
+# What a release builds. Never commit these: a release carries them.
 dist/
 *.zip

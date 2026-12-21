@@ -1,5 +1,5 @@
 -- ServerGuardian mod core. Platform-independent: the BeamMP plugin and the FiveM resource each ship
--- an identical copy of this file (tools/sync-core.sh in BeamMP_Plugin copies it; a test checks they match).
+-- an identical copy of this file (edit it in BeamMP_Plugin and copy it across; a test checks they match).
 --
 -- Written for Lua 5.3 (BeamMP) and 5.4 (FiveM). It makes no platform calls itself: the platform file
 -- passes in an HTTP function, a JSON codec and a logger.

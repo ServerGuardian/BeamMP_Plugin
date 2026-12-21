@@ -30,7 +30,13 @@ jobs:
             exit 1
           fi
 
-      - run: ./tools/package-release.sh dist
+      - name: Build the release files
+        run: |
+          mkdir -p dist stage/ServerGuardian
+          cp main.lua sg_core.lua config.example.json README.md stage/ServerGuardian/
+          (cd stage && zip -X -q -r ../dist/serverguardian-beammp.zip ServerGuardian)
+          (cd client && zip -X -D -q -r ../dist/ServerGuardianClient.zip scripts lua -x '*.DS_Store')
+          ls -l dist
 
       - uses: actions/upload-artifact@v4
         with:
