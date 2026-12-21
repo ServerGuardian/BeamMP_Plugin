@@ -102,15 +102,111 @@ local function cleanLine(value, max)
   return line:sub(1, max)
 end
 
+-- The settings file the plugin writes when there is none, exactly as it is here. Every option has a default in
+-- the code below too, so a file that lacks an option (an older one, after an update) keeps working: the plugin
+-- never rewrites a file that exists, it only says which options the file lacks. The key is a placeholder that
+-- the plugin refuses until the owner replaces it.
+local DEFAULT_CONFIG = [==[
+{
+  "apiBase": "https://api.serverguardian.net",
+  "apiKey": "sg_xxxxxxxx_paste-your-key-here",
+  "timeoutSeconds": 3,
+  "noticeDelaySeconds": 15,
+  "bannerStyle": "auto",
+  "clientPopup": true,
+  "popupFallbackSeconds": 45,
+  "popup": {
+    "title": "ServerGuardian",
+    "button": "I understand",
+    "extra": []
+  },
+  "reportWindow": {
+    "enabled": true,
+    "title": "Report a player",
+    "reasons": ["cheating", "griefing", "harassment", "hate_or_abuse", "other"]
+  },
+  "curlPath": "curl",
+  "recordKicks": false,
+  "settings": {
+    "failMode": "open",
+    "gameEvents": false,
+    "reports": false,
+    "shareBans": true,
+    "youthOriented": false,
+    "chatModeration": false
+  }
+}
+]==]
+
+-- Writes a new file next to its final name first, so a failed write cannot leave half a file. False if it fails.
+local function writeNewFile(path, content)
+  local temporary = path .. ".tmp"
+  local file = io.open(temporary, "wb")
+  if not file then
+    return false
+  end
+  local wrote = file:write(content)
+  file:close()
+  if not wrote then
+    os.remove(temporary)
+    return false
+  end
+  os.remove(path)
+  if not os.rename(temporary, path) then
+    os.remove(temporary)
+    return false
+  end
+  return true
+end
+
+-- The options of `default` that `actual` lacks, as dotted names ("settings.gameEvents"). Lists (popup.extra,
+-- reportWindow.reasons) are the owner's own and are not compared.
+local function missingOptions(default, actual, prefix, found)
+  for name, value in pairs(default) do
+    local path = prefix .. name
+    if actual[name] == nil then
+      found[#found + 1] = path
+    elseif type(value) == "table" and next(value) ~= nil and value[1] == nil and type(actual[name]) == "table" then
+      missingOptions(value, actual[name], path .. ".", found)
+    end
+  end
+  return found
+end
+
 local function loadSettings()
   local dir = DEFAULT_DIR
   local raw = readFile(dir .. "/config.json")
+  local created = false
   if not raw then
-    return nil, "config.json not found in " .. dir
+    if not writeNewFile(dir .. "/config.json", DEFAULT_CONFIG) then
+      return nil, "config.json not found in " .. dir .. ", and it could not be created there"
+    end
+    raw = DEFAULT_CONFIG
+    created = true
+    log("info", "created " .. dir .. "/config.json with every option at its default")
   end
   local ok, decoded = pcall(Util.JsonDecode, raw)
   if not ok or type(decoded) ~= "table" then
     return nil, "config.json is not valid JSON"
+  end
+  if not created then
+    -- Say which options this file lacks (a plugin update can add some). Nothing is changed in the file.
+    local decodedDefaults, known = pcall(Util.JsonDecode, DEFAULT_CONFIG)
+    local missing = decodedDefaults and type(known) == "table" and missingOptions(known, decoded, "", {}) or {}
+    if #missing > 0 then
+      table.sort(missing)
+      local shown = {}
+      for index = 1, math.min(#missing, 8) do
+        shown[index] = missing[index]
+      end
+      local more = #missing > #shown and (" and " .. (#missing - #shown) .. " more") or ""
+      writeNewFile(dir .. "/config.defaults.json", DEFAULT_CONFIG)
+      log(
+        "info",
+        "config.json has no " .. table.concat(shown, ", ") .. more
+          .. ": the defaults are used. config.defaults.json lists every option; copy any you want to change"
+      )
+    end
   end
   local key = env("SERVERGUARDIAN_API_KEY") or decoded.apiKey
   local base = env("SERVERGUARDIAN_API_BASE") or decoded.apiBase
@@ -118,6 +214,9 @@ local function loadSettings()
     return nil, "apiKey is missing or not a ServerGuardian key"
   end
   if key:find("paste-your-key-here", 1, true) then
+    if created then
+      return nil, "config.json was just created in " .. dir .. ": open it, set apiKey to the key made in the ServerGuardian portal, and restart the server"
+    end
     return nil, "apiKey is still the placeholder in config.json: paste the key made in the ServerGuardian portal"
   end
   if type(base) ~= "string" or not base:match("^https?://[%w%.%-:]+$") then
