@@ -74,11 +74,11 @@ The zip has `scripts/serverguardian/modScript.lua`, `lua/ge/extensions/servergua
 ## Build the zip
 
 ```
-./build.sh                 # writes ServerGuardianClient.zip next to this file
-./build.sh /some/where.zip # or somewhere else
+tools/build-client.sh                 # writes dist/ServerGuardianClient.zip at the top of the repository
+tools/build-client.sh /some/where.zip # or somewhere else
 ```
 
-It uses `zip` when installed and python3's `zipfile` otherwise. `ServerGuardianClient.zip` is in `.gitignore`: do not commit it.
+It uses `zip` when installed and python3's `zipfile` otherwise. Built zips are in `.gitignore`: do not commit them.
 
 ## How the popup is built, and why
 

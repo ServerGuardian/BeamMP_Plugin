@@ -1,6 +1,4 @@
 .DS_Store
-build/
-.gradle/
-*.jar
-*.log
+# What the release scripts build. Never commit these: a release carries them.
 dist/
+*.zip

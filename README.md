@@ -6,15 +6,33 @@ A BeamMP server plugin that asks ServerGuardian whether a joining player is link
 
 **Status:** tested end to end under a fake BeamMP environment (from the Backend repository), **not yet on a real BeamMP server** (decision D17).
 
-## Download
-
-Releases are on this repository's **Releases** page: `serverguardian-beammp.zip` (unzip into `Resources/Server/`) and the optional `ServerGuardianClient.zip` (put it, as it is, in `Resources/Client/`). The ServerGuardian portal's Download buttons point at the latest release. To publish one, set `M.VERSION` in `sg_core.lua`, then push a tag `v<that version>` (for example `v0.9.1`): the Release workflow refuses a tag that does not match, builds both files with `./package-release.sh`, and publishes them. A tag with a `-` in it (`v0.9.2-rc1`) is a pre-release, which the portal does not link to.
-
 ## Install
 
-1. Copy `main.lua`, `sg_core.lua` and `config.example.json` into `Resources/Server/ServerGuardian/` on your BeamMP server.
-2. Copy `config.example.json` to `config.json` and set the API address and your server's API key (made in the ServerGuardian portal), then check the `settings` block (see Settings below).
-3. Restart the server. The plugin needs `curl` on the host.
+Take two files from the [latest release](https://github.com/ServerGuardian/BeamMP_Plugin/releases/latest) (the ServerGuardian portal's **Install the plugin** card links to the same files):
+
+| File | What it is | Where it goes |
+|---|---|---|
+| `serverguardian-beammp.zip` | The server plugin | **Unzip** it into `Resources/Server/` |
+| `ServerGuardianClient.zip` | The client mod (optional, recommended) | Put it **as it is, still zipped,** into `Resources/Client/` |
+
+1. **Server plugin.** Unzip `serverguardian-beammp.zip` into your BeamMP server's `Resources/Server/` folder. That makes a `ServerGuardian` folder there, with `main.lua`, `sg_core.lua` and `config.example.json` in it.
+2. **Settings.** In `Resources/Server/ServerGuardian/`, copy `config.example.json` to `config.json` and set `apiBase` and `apiKey`. The address is on the **Install the plugin** card for your server in the portal, and the key is made under **API keys** there. Keep `config.json` readable only by the server's user. Then look at the `settings` block (see Settings below).
+3. **Client mod.** Put `ServerGuardianClient.zip` into `Resources/Client/`. Do not unzip it: BeamMP sends the zip to each player when they join, so there is nothing for players to install. It shows the join notice as a popup in the game and gives players a `/report` window. Without it the notice is sent in chat and `/report` is typed.
+4. **curl.** The plugin needs `curl` on the host, because BeamMP's Lua cannot make web requests itself.
+5. **Restart the server.** The console prints a banner with the plugin's version, whether the client mod was found, and whether the connection to ServerGuardian and the key worked.
+
+You end up with:
+
+```text
+Resources/
+  Server/
+    ServerGuardian/
+      main.lua  sg_core.lua  config.example.json  config.json  (config.json is yours)
+  Client/
+    ServerGuardianClient.zip
+```
+
+**Updating.** Unzip the new `serverguardian-beammp.zip` over the old folder and replace `ServerGuardianClient.zip`, then restart. Your `config.json` is not in the zip, so it is kept; new settings use their defaults until you add them.
 
 Players with a BeamMP guest session have no account id, so they cannot be checked or banned; they are let in and nothing is sent. That makes guests a way around any ban. To refuse them, set `AllowGuests = false` under `[General]` in BeamMP's `ServerConfig.toml` (or `BEAMMP_ALLOW_GUESTS=false`): it is BeamMP's own setting, and your choice.
 
@@ -22,7 +40,7 @@ Players with a BeamMP guest session have no account id, so they cannot be checke
 
 With the **ServerGuardian client mod** installed, the notice is shown as a popup after the loading screen, the server is told it was shown, and only then is the player checked. This is the reliable way: the mod knows when the player's game has finished loading (BeamMP's server has no event for that), and the plugin no longer has to guess whether a chat line arrived.
 
-- **Install:** build the mod with `client/build.sh` (or take `serverguardian-client.zip` from the portal's downloads) and put the zip, named `ServerGuardianClient.zip`, in the server's `Resources/Client/` folder. Players download it automatically when they join. The plugin looks for that file when it starts and says so in the console (`client mod found` or `client mod not found`); with no zip it behaves as before, with the notice in chat.
+- **Install:** put `ServerGuardianClient.zip`, still zipped, in the server's `Resources/Client/` folder (see Install above). Players download it automatically when they join. The plugin looks for that file when it starts and says so in the console (`client mod found` or `client mod not found`); with no zip it behaves as before, with the notice in chat.
 - **What happens:** the mod tells the server its game has loaded (`sgClientReady`); the plugin sends it the notice (`sgNotice`); the mod opens the popup and says so (`sgNoticeShown`); the plugin checks the player. A player whose mod never answers, or never confirms, gets the notice in chat and is checked after `popupFallbackSeconds` (default 45). While the popup is in use, a first car spawn or chat line does not release a player early.
 - **Settings in `config.json`:** `clientPopup` (`true` by default; `false` turns the popup off and keeps the chat notice, even with the mod installed), `popupFallbackSeconds` (10 to 300, default 45), `clientModFile` (a plain `.zip` name if you renamed the file) and a `popup` block: `title` (default `ServerGuardian`), `button` (default `I understand`) and `extra`, up to five lines of your own text (a welcome, your rules) shown below the notice. **The notice itself comes from ServerGuardian and cannot be changed here.** Everything you set is shown as plain text.
 - **The protocol** (three events, JSON in a string, versioned) is in `client/README.md`.
@@ -157,9 +175,19 @@ When **`gameEvents`** is `true` in `settings` (off by default), the plugin tells
 - **Backing off.** On a batch, a `429` holds the waiting events for as long as `Retry-After` says (a minute if it does not) and keeps collecting up to 500 meanwhile; a server error or no answer keeps them and tries again after 5 seconds, then longer, up to a minute. The waiting events are limited to 500 (the oldest are dropped first, and only a count is logged at debug level) and an event that has waited ten minutes is dropped. A `422` drops only the events ServerGuardian named, and logs the names of the fields it did not like, never what was in them. A `401`, `402` or any other `403` (a revoked key, a paused plan, a missing permission) pauses game events for ten minutes and drops what was waiting; a `403` that says game events are off turns them off until the next settings refresh. Sent one by one (no batching), a `429` pauses game events for a minute, and the plugin cannot see the answer, so it relies on its settings refresh **every ten minutes** (an event timer, whether or not anyone joins). A refused settings request turns them off. The settings are asked for again every ten minutes whether or not anyone joins, and game events switch themselves off if the settings cannot be refreshed for three hours. Settings that are not usable (a number that is zero, negative or not a number, a cooldown under a second) leave the movement checks off, and the sample period is held between one and ten seconds.
 - **Verified against** the BeamMP-Server source and docs (`onVehicleSpawn`, `onVehicleEdited`, `onVehicleReset`, `onVehicleDeleted`, `onShutdown`, `MP.GetPositionRaw`, `MP.GetPlayerVehicles`, `MP.CreateEventTimer`); **not run on a real BeamMP server.** The table keys of `MP.GetPositionRaw` (`pos`, `vel`, ...) come from the official docs, not from running it.
 
+## Making a release
+
+For maintainers. The files above are built by the **Release** workflow when a tag is pushed:
+
+1. Set `M.VERSION` in `sg_core.lua` (and copy the core to the FiveM resource with `tools/sync-core.sh`).
+2. Push a tag `v<that version>`, for example `v0.9.1`. The workflow refuses a tag that does not match `M.VERSION`, builds both files, and publishes them with the install steps in the release notes. A tag with a `-` in it (`v0.9.2-rc1`) is a pre-release, which the portal's download buttons do not link to.
+3. The file names never change, so `.../releases/latest/download/serverguardian-beammp.zip` and `.../ServerGuardianClient.zip` always give the newest release.
+
+To build the two files on your own machine (needs `zip`, or `python3` for the client): `tools/package-release.sh` writes them to `dist/`, and `tools/build-client.sh` builds only the client mod. Both folders `dist/` and `*.zip` are ignored by git: never commit a built zip.
+
 ## Shared core and tests
 
-`sg_core.lua` is shared with the [FiveM resource](https://github.com/ServerGuardian/FiveM_Plugin). **This repository is where it is edited.** After a change, run `./sync-core.sh` (it copies to `../FiveM_Plugin`) and commit there too.
+`sg_core.lua` is shared with the [FiveM resource](https://github.com/ServerGuardian/FiveM_Plugin). **This repository is where it is edited.** After a change, run `tools/sync-core.sh` (it copies to `../FiveM_Plugin`) and commit there too.
 
 The end-to-end tests run this plugin against the real API, so they live in [Backend](https://github.com/ServerGuardian/Backend) (`tests/mods.beammp.e2e.test.ts`), with the fake BeamMP and FiveM environments. Check this repository out next to Backend as `../BeamMP_Plugin` and run `pnpm test` there. Needs `lua` and `curl`. The game-event checks in the core also have their own tests with made-up positions (`tests/mods.game-core.test.ts`), and the chat part of the core has its own (`tests/mod-kit/chat_core_test.lua`, run by `tests/mods.chat-core.test.ts`). `tests/mod-kit/beammp_chat.e2e.test.mjs` runs `main.lua` under the fake BeamMP with real curl against a small fake API (no database: `node --test tests/mod-kit/beammp_chat.e2e.test.mjs`); it checks what `onChatMessage` returns, that chat never reaches a file or a command line, and what is sent.
 

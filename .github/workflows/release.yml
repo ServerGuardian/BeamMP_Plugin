@@ -30,7 +30,7 @@ jobs:
             exit 1
           fi
 
-      - run: ./package-release.sh dist
+      - run: ./tools/package-release.sh dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -45,5 +45,5 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/serverguardian-beammp.zip dist/ServerGuardianClient.zip \
-            --verify-tag --generate-notes $flags \
+            --verify-tag --notes-file .github/release-notes.md --generate-notes $flags \
             --title "ServerGuardian for BeamMP $GITHUB_REF_NAME"

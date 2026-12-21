@@ -1,18 +1,20 @@
 #!/bin/sh
-# Builds ServerGuardianClient.zip, the BeamMP client mod, with scripts/ and lua/ at the root of the zip.
-# Usage: ./build.sh [output.zip]     (default: ServerGuardianClient.zip next to this script)
+# For maintainers, not part of the plugin. Builds ServerGuardianClient.zip, the BeamMP client mod, from the
+# client/ folder, with scripts/ and lua/ at the root of the zip.
+# Usage: tools/build-client.sh [output.zip]     (default: dist/ServerGuardianClient.zip at the top of the repository)
 # Uses zip when it is installed, otherwise python3's zipfile. Nothing else is needed.
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
-out=${1:-"$here/ServerGuardianClient.zip"}
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-"$root/dist/ServerGuardianClient.zip"}
 case $out in
   /*) ;;
   *) out="$PWD/$out" ;;
 esac
 
+mkdir -p "$(dirname "$out")"
 rm -f "$out"
-cd "$here"
+cd "$root/client"
 
 if command -v zip >/dev/null 2>&1; then
   zip -X -D -q -r "$out" scripts lua -x '*.DS_Store'
@@ -40,7 +42,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr(info, handle.read())
 PY
 else
-  echo "build.sh needs either zip or python3" >&2
+  echo "build-client.sh needs either zip or python3" >&2
   exit 1
 fi
 
