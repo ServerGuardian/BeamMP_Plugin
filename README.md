@@ -13,11 +13,13 @@ Take two files from the [latest release](https://github.com/ServerGuardian/BeamM
 | `serverguardian-beammp.zip` | The server plugin | **Unzip** it into `Resources/Server/` |
 | `ServerGuardianClient.zip` | The client mod (optional, recommended) | Put it **as it is, still zipped,** into `Resources/Client/` |
 
-1. **Server plugin.** Unzip `serverguardian-beammp.zip` into your BeamMP server's `Resources/Server/` folder. That makes a `ServerGuardian` folder there, with `main.lua`, `sg_core.lua` and `config.example.json` in it.
-2. **Settings.** In `Resources/Server/ServerGuardian/`, copy `config.example.json` to `config.json` and set `apiBase` and `apiKey`. The address is on the **Install the plugin** card for your server in the portal, and the key is made under **API keys** there. Keep `config.json` readable only by the server's user. Then look at the `settings` block (see Settings below).
+1. **Server plugin.** Unzip `serverguardian-beammp.zip` into your BeamMP server's `Resources/Server/` folder. That makes a `ServerGuardian` folder there, with `main.lua`, `sg_core.lua` and `config.json` in it.
+2. **Settings.** Open `Resources/Server/ServerGuardian/config.json` and set `apiKey`: the key is made under **API keys** in the portal. `apiBase` already holds the ServerGuardian address; change it only if the **Install the plugin** card for your server shows a different one. Keep `config.json` readable only by the server's user. Then look at the `settings` block (see Settings below).
 3. **Client mod.** Put `ServerGuardianClient.zip` into `Resources/Client/`. Do not unzip it: BeamMP sends the zip to each player when they join, so there is nothing for players to install. It shows the join notice as a popup in the game and gives players a `/report` window. Without it the notice is sent in chat and `/report` is typed.
 4. **curl.** The plugin needs `curl` on the host, because BeamMP's Lua cannot make web requests itself.
 5. **Restart the server.** The console prints a banner with the plugin's version, whether the client mod was found, and whether the connection to ServerGuardian and the key worked.
+
+**Updating.** Unzip the new `serverguardian-beammp.zip` over the old folder, but keep your own `config.json`: the zip carries one with an empty key, so copy yours back (or skip that file) if your unzip tool asks.
 
 You end up with:
 
@@ -25,7 +27,7 @@ You end up with:
 Resources/
   Server/
     ServerGuardian/
-      main.lua  sg_core.lua  config.example.json  config.json  (config.json is yours)
+      main.lua  sg_core.lua  config.json  (config.json is yours to edit)
   Client/
     ServerGuardianClient.zip
 ```

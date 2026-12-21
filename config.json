@@ -1,5 +1,5 @@
 {
-  "apiBase": "https://api.serverguardian.example",
+  "apiBase": "https://api.serverguardian.net",
   "apiKey": "sg_xxxxxxxx_paste-your-key-here",
   "timeoutSeconds": 3,
   "noticeDelaySeconds": 15,

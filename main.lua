@@ -118,7 +118,7 @@ local function loadSettings()
     return nil, "apiKey is missing or not a ServerGuardian key"
   end
   if key:find("paste-your-key-here", 1, true) then
-    return nil, "apiKey is still the example from config.example.json: paste the key made in the ServerGuardian portal"
+    return nil, "apiKey is still the placeholder in config.json: paste the key made in the ServerGuardian portal"
   end
   if type(base) ~= "string" or not base:match("^https?://[%w%.%-:]+$") then
     return nil, "apiBase must look like https://api.example.com (no path)"
