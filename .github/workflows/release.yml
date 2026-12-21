@@ -1,0 +1,49 @@
+name: Release
+
+# Push a tag like v0.9.1 to publish a release carrying serverguardian-beammp.zip and
+# ServerGuardianClient.zip. The portal's Download buttons point at
+# https://github.com/ServerGuardian/BeamMP_Plugin/releases/latest/download/<file>, so the newest release
+# that is not marked a pre-release (a tag with a "-" in it, like v0.9.2-rc1) is what testers get.
+# Run by hand (Actions > Release > Run workflow) to build the files without publishing anything.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match the plugin's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^M\.VERSION = "\(.*\)"$/\1/p' sg_core.lua)
+          if [ -z "$version" ]; then echo "::error::no M.VERSION line found in sg_core.lua"; exit 1; fi
+          tag_version=${GITHUB_REF_NAME#v}
+          tag_version=${tag_version%%-*}
+          if [ "$tag_version" != "$version" ]; then
+            echo "::error title=Tag and version differ::tag $GITHUB_REF_NAME, but sg_core.lua says M.VERSION = $version. Change one, then tag again."
+            exit 1
+          fi
+
+      - run: ./package-release.sh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ServerGuardian-BeamMP
+          path: dist/*.zip
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/serverguardian-beammp.zip dist/ServerGuardianClient.zip \
+            --verify-tag --generate-notes $flags \
+            --title "ServerGuardian for BeamMP $GITHUB_REF_NAME"

@@ -1,8 +1,14 @@
+<img src=".github/serverguardian-shield.svg" alt="ServerGuardian" width="88" align="right">
+
 # ServerGuardian for BeamMP
 
 A BeamMP server plugin that asks ServerGuardian whether a joining player is linked to an account banned elsewhere. The server only learns **pass** or **block**: never why, never who. If ServerGuardian cannot be reached, players are let in (or kept out, if you set `failMode` to `closed`).
 
 **Status:** tested end to end under a fake BeamMP environment (from the Backend repository), **not yet on a real BeamMP server** (decision D17).
+
+## Download
+
+Releases are on this repository's **Releases** page: `serverguardian-beammp.zip` (unzip into `Resources/Server/`) and the optional `ServerGuardianClient.zip` (put it, as it is, in `Resources/Client/`). The ServerGuardian portal's Download buttons point at the latest release. To publish one, set `M.VERSION` in `sg_core.lua`, then push a tag `v<that version>` (for example `v0.9.1`): the Release workflow refuses a tag that does not match, builds both files with `./package-release.sh`, and publishes them. A tag with a `-` in it (`v0.9.2-rc1`) is a pre-release, which the portal does not link to.
 
 ## Install
 
