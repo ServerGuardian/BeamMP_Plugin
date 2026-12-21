@@ -31,7 +31,7 @@
 ServerGuardianCore = ServerGuardianCore or {}
 local M = ServerGuardianCore
 
-M.VERSION = "0.9.1"
+M.VERSION = "0.9.2"
 
 -- Used until the API has been reached once, and whenever it cannot be. Kept short on purpose: the
 -- authoritative wording comes from GET /v1/mod/config so operators cannot change it.
@@ -908,6 +908,9 @@ function Guard:check(input, callback)
       callback({ action = "allow", result = "error", eventId = eventId })
     end
   end)
+  -- The id of this join, known before the answer: a platform that asks in the background (BeamMP) has it at once,
+  -- so what the player does while the check is out (chat) can already refer to the join.
+  return eventId
 end
 
 --- Tells us a player left. Best effort: nothing depends on it.

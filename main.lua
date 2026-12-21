@@ -33,6 +33,11 @@ local DEFAULT_DIR = "Resources/Server/ServerGuardian"
 local guard = nil -- the ServerGuardianCore instance, created in onInit
 local settings = nil
 local joins = {} -- playerID -> eventId of the join we checked
+-- playerID -> a number that is new for every connection (set in onPlayerJoin, cleared on disconnect). The join check
+-- answers a moment after it is asked (it runs in the background), by which time the player may have left and
+-- BeamMP may have given their id to someone else: an answer is only applied if the number is still the same.
+local connections = {}
+local connectionCounter = 0
 -- playerID -> { readyAt, ip, platformIds }: a player who has joined and has not yet been shown the notice or
 -- checked, because their game is probably still loading (see loadSettings, noticeDelaySeconds).
 local waiting = {}
@@ -481,6 +486,40 @@ local function readHeaders(path)
   return headers
 end
 
+-- Join checks that have been asked for and not yet answered (sequence number -> true). The API only knows a
+-- player from their join check, and it throws away a game event, a chat line or a leave that names a join it
+-- has not seen, so anything that names a join waits until the checks that were already out when it was
+-- queued have been answered (see httpForCore). Each wait is bounded: a check gives up after timeoutSeconds.
+local outstandingChecks = {}
+local checkSequence = 0
+local deferred = {} -- { method, path, body, callback, blockers = { [sequence] = true } }, in the order queued
+local dispatch -- sends one request now (set below)
+
+-- Sends what was waiting for join checks, once the checks it waited for are in. `force` sends all of it
+-- (the server is stopping).
+local function drainDeferred(force)
+  local index = 1
+  while index <= #deferred do
+    local item = deferred[index]
+    local ready = force == true
+    if not ready then
+      ready = true
+      for sequence in pairs(item.blockers) do
+        if outstandingChecks[sequence] then
+          ready = false
+          break
+        end
+      end
+    end
+    if ready then
+      table.remove(deferred, index)
+      pcall(dispatch, item.method, item.path, item.body, item.callback)
+    else
+      index = index + 1
+    end
+  end
+end
+
 -- Collects the answers that have arrived, and gives up on those that never will (the callback then gets
 -- nil, as for any failure). Called every second by the flush timer, so an answer is seen within a second.
 local function pollAnswers()
@@ -497,15 +536,22 @@ local function pollAnswers()
         os.remove(file)
       end
       os.remove(pending.files.status .. ".tmp")
+      -- A callback that fails must not stop the others (or the rest of the timer): the error is not logged,
+      -- because its text could hold something a player typed.
+      local ok
       if not status or status == 0 then
-        pending.callback(nil)
+        ok = pcall(pending.callback, nil)
       else
-        pending.callback(status, response or "", headers)
+        ok = pcall(pending.callback, status, response or "", headers)
+      end
+      if not ok then
+        log("warn", "an answer from the API could not be handled")
       end
     else
       index = index + 1
     end
   end
+  drainDeferred(false)
 end
 
 local function writeCurlConfig()
@@ -521,7 +567,7 @@ end
 
 local shuttingDown = false
 
-local function httpForCore(method, path, body, callback)
+dispatch = function(method, path, body, callback)
   -- Leave events and single game events are fire-and-forget; a batch of game events is run in the
   -- background and its answer collected a moment later (see curlStart); everything else waits for the
   -- answer (with a time limit). A game event can come every second for every player, and waiting for
@@ -544,6 +590,18 @@ local function httpForCore(method, path, body, callback)
     return
   end
   if
+    (path == "/v1/join-check" or path == "/v1/reports" or path:match("^/v1/actions")) and not shuttingDown
+  then
+    -- The join check, reports and the recording of bans, kicks and unbans run in the background too. They used
+    -- to wait for curl (up to timeoutSeconds), and they are asked for from the one-second timer, from chat,
+    -- from vehicle events and from the console: while one waited, BeamMP could run nothing else for this
+    -- plugin, so a slow API stopped chat, spawns and every timer. The answer is acted on a moment later by
+    -- pollAnswers; a failure or a timeout still gives nil, which the core turns into the fail-open /
+    -- fail-closed decision (join check) or into "could not be reached" (the rest).
+    curlStart(method, path, body, callback)
+    return
+  end
+  if
     (path == "/v1/mod/settings" or path == "/v1/mod/config" or path == "/v1/mod/heartbeat") and not shuttingDown
   then
     -- Start-up, the settings and the heartbeat run in the background too: BeamMP waits for onInit (and for each
@@ -561,6 +619,35 @@ local function httpForCore(method, path, body, callback)
   local wait = path ~= "/v1/events/player-leave"
   local status, response = curlRequest(method, path, body, wait)
   callback(status, response)
+end
+
+-- What the core calls. Requests that name a join (game events, chat, a leave) are held back until the join
+-- checks already out have been answered, so the API has the join before it hears about it.
+local function httpForCore(method, path, body, callback)
+  if shuttingDown then
+    return dispatch(method, path, body, callback)
+  end
+  if path == "/v1/join-check" then
+    checkSequence = checkSequence + 1
+    local sequence = checkSequence
+    outstandingChecks[sequence] = true
+    return dispatch(method, path, body, function(...)
+      outstandingChecks[sequence] = nil
+      return callback(...)
+    end)
+  end
+  if
+    next(outstandingChecks) ~= nil
+    and (path == "/v1/events/batch" or path == "/v1/events/game" or path == "/v1/chat" or path == "/v1/events/player-leave")
+  then
+    local blockers = {}
+    for sequence in pairs(outstandingChecks) do
+      blockers[sequence] = true
+    end
+    deferred[#deferred + 1] = { method = method, path = path, body = body, callback = callback, blockers = blockers }
+    return
+  end
+  return dispatch(method, path, body, callback)
 end
 
 -- The badge (the ServerGuardian shield with its check mark) in braille dots, and a plain-ASCII copy for consoles
@@ -774,6 +861,7 @@ end
 function onShutdown()
   if guard then
     shuttingDown = true
+    drainDeferred(true)
     guard:flushGameEvents()
   end
 end
@@ -877,7 +965,13 @@ function releasePlayer(playerID, mode)
     log("warn", "the notice could not be shown, so this player was not checked")
     return
   end
-  guard:check({ ip = player.ip, platformIds = player.platformIds }, function(decision)
+  local connection = connections[playerID]
+  local eventId = guard:check({ ip = player.ip, platformIds = player.platformIds }, function(decision)
+    if connection ~= nil and connections[playerID] ~= connection then
+      -- The player left while the check was out (the answer comes from the background). There is nobody to
+      -- remove, and the id may be someone else's now. (onPlayerDisconnect has already told the API they left.)
+      return
+    end
     joins[playerID] = decision.eventId
     -- One fixed line per checked player (never who): the operator sees that the check ran and what came of it.
     if decision.result == "pass" then
@@ -889,6 +983,11 @@ function releasePlayer(playerID, mode)
       MP.DropPlayer(playerID, decision.message)
     end
   end)
+  -- The join has its reference from now on, not only when the answer is in: what the player says while the
+  -- check is out (chat moderation) is sent with it.
+  if eventId and (connection == nil or connections[playerID] == connection) then
+    joins[playerID] = eventId
+  end
 end
 
 -- Called every second: releases the players whose delay is up.
@@ -926,6 +1025,8 @@ function onPlayerJoin(playerID)
     return
   end
   guard:refreshConfig(nil, false)
+  connectionCounter = connectionCounter + 1
+  connections[playerID] = connectionCounter
   local identifiers = MP.GetPlayerIdentifiers(playerID)
   if not identifiers then
     return
@@ -977,6 +1078,7 @@ function onPlayerJoin(playerID)
 end
 
 function onPlayerDisconnect(playerID)
+  connections[playerID] = nil
   waiting[playerID] = nil
   clientReady[playerID] = nil
   reportReady[playerID] = nil
@@ -1081,6 +1183,26 @@ local function describeFailure(result)
   return "ServerGuardian did not accept it."
 end
 
+-- What to tell the operator once the API has answered about a ban.
+local function banText(result)
+  if result.ok then
+    return "Ban recorded in ServerGuardian. To end it early: sgunban " .. result.actionId
+  end
+  return "The ban was NOT recorded. " .. describeFailure(result) .. " They can rejoin."
+end
+
+-- What to tell the operator once the API has answered about ending a ban.
+local function unbanText(result)
+  if result.ok then
+    return "The ban was ended."
+  elseif result.reason == "bad_input" then
+    return "That is not a ban id."
+  elseif result.reason == "not_found" then
+    return "No active ban or mute with that id belongs to this server owner."
+  end
+  return describeFailure(result)
+end
+
 local function banPlayer(typed, hours, reason)
   local player, problem = onePlayer(typed, false)
   if not player then
@@ -1090,21 +1212,30 @@ local function banPlayer(typed, hours, reason)
     -- Nothing stable to record a ban against, so nothing is done: use the built-in kick for a guest.
     return "That player is a guest and has no BeamMP account, so a ban cannot be recorded. Nothing was done."
   end
+  -- The request goes out in the background (BeamMP waits for this handler, and for everything else the plugin
+  -- does, while it runs), so the answer usually arrives a moment after this returns and is then printed to the
+  -- console. A request that is refused before it is sent (nothing valid to record) answers at once.
   local outcome
+  local returned = false
   guard:recordAction({
     type = "ban",
     reason = reason or "Banned by the server console",
     durationHours = hours,
     platformIds = { { type = "beammp", id = player.beammp } },
   }, function(result)
-    outcome = result
+    if returned then
+      log("info", banText(result))
+    else
+      outcome = result
+    end
   end)
-  -- The operator asked for this player to go, so they go whether or not ServerGuardian was reached.
+  returned = true
+  -- The operator asked for this player to go, so they go whether or not ServerGuardian is reached.
   MP.DropPlayer(player.id, guard.wording.blocked)
-  if outcome and outcome.ok then
-    return "Player removed and the ban recorded in ServerGuardian. To end it early: sgunban " .. outcome.actionId
+  if outcome then
+    return "Player removed. " .. banText(outcome)
   end
-  return "Player removed, but the ban was NOT recorded. " .. describeFailure(outcome or {}) .. " They can rejoin."
+  return "Player removed. Recording the ban in ServerGuardian: the result is printed here in a moment."
 end
 
 local function handleBan(rest, temporary)
@@ -1129,19 +1260,22 @@ local function handleUnban(rest)
   if not id then
     return "Usage: sgunban <ban id>  (the id printed when the ban was recorded)"
   end
+  -- In the background, like a ban (see banPlayer): the answer is printed when it arrives. An id that is not
+  -- the right shape is refused before anything is sent, and answers at once.
   local outcome
+  local returned = false
   guard:liftAction(id, function(result)
-    outcome = result
+    if returned then
+      log("info", unbanText(result))
+    else
+      outcome = result
+    end
   end)
-  outcome = outcome or {}
-  if outcome.ok then
-    return "The ban was ended."
-  elseif outcome.reason == "bad_input" then
-    return "That is not a ban id."
-  elseif outcome.reason == "not_found" then
-    return "No active ban or mute with that id belongs to this server owner."
+  returned = true
+  if outcome then
+    return unbanText(outcome)
   end
-  return describeFailure(outcome)
+  return "Ending the ban: the result is printed here in a moment."
 end
 
 -- Records the built-in `kick` after it has run (recordKicks). We only know the name that was typed, so
@@ -1196,7 +1330,8 @@ end
 
 local function say(playerID, text)
   for _, part in ipairs(chunks(text, 180)) do
-    MP.SendChatMessage(playerID, part)
+    -- Guarded: a report's answer comes from the background, and the player may have left by then.
+    pcall(MP.SendChatMessage, playerID, part)
   end
 end
 

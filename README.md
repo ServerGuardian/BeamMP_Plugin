@@ -75,7 +75,7 @@ The plugin prints the ServerGuardian badge, its version and the API address to t
   ⣿⡟⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⢻⣿
   ⣿⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⣿
   ⣿⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣠⣄⠀⠀⠀⢸⣿   ServerGuardian for BeamMP
-  ⣿⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⡿⠃⠀⠀⠀⢸⣿   Version 0.9.1
+  ⣿⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⡿⠃⠀⠀⠀⢸⣿   Version 0.9.2
   ⣿⡇⠀⠀⠀⠺⣷⣄⠀⢀⣴⡿⠋⠀⠀⠀⠀⠀⢸⣿   API: https://test.example.com
   ⢻⣇⠀⠀⠀⠀⠘⢿⣷⣿⠋⠀⠀⠀⠀⠀⠀⠀⣸⡟   Connecting in the background...
   ⠈⣿⡆⠀⠀⠀⠀⠀⠉⠁⠀⠀⠀⠀⠀⠀⠀⢰⣿⠁
@@ -91,7 +91,7 @@ The plugin prints the ServerGuardian badge, its version and the API address to t
 
 If it cannot connect you get `NOT CONNECTED:` and the reason: **the API key was refused** (check `apiKey` in `config.json`: it may be revoked or belong to another server), **the Data Processing Agreement has not been accepted** or **the plan does not allow this server** (both fixed in the portal), or **no answer from the API** (check `apiBase`, that `curl` is installed and the network), together with what happens to players meanwhile (let in unchecked, or kept out, depending on `failMode`). It keeps trying, and writes one line if the connection is lost or comes back later. A key still set to the placeholder the plugin writes into a new `config.json` stops the plugin from starting, with a line that says so.
 
-**Start-up never holds the server up.** BeamMP waits for a plugin's `onInit` and gives up on one that takes too long (`'onInit' ... failed to execute in time`), so the first requests to ServerGuardian (the settings, the wording and the first heartbeat) run in the background and their answers are collected by the plugin's one-second timer. Only a join check, which must have an answer before the player is let in, is waited for.
+**Requests do not hold the server up.** BeamMP runs a plugin's events one at a time and waits for each (and for `onInit`, where it gives up on a plugin that takes too long: `'onInit' ... failed to execute in time`), so every request to ServerGuardian runs in the background and its answer is collected by the plugin's one-second timer: the first requests (the settings, the wording and the first heartbeat), the heartbeat, game events, chat, the join check, reports, and the recording of bans and kicks. A slow or unreachable ServerGuardian API cannot stall chat, vehicle events or the timers. A player is checked a moment after the notice, and is removed when the answer says so (or, with `failMode` set to `closed`, when there is no answer within `timeoutSeconds`). The console commands `sgban`, `sgtempban` and `sgunban` answer at once and print the result a moment later, once ServerGuardian has replied.
 
 ## Settings
 
